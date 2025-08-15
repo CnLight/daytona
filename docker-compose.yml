@@ -1,0 +1,98 @@
+version: '3.8'
+
+services:
+  # API Service
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile.prod
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://daytona:daytona@postgres:5432/daytona
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./dist/apps/api:/app
+    restart: unless-stopped
+
+  # Dashboard (Frontend)
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile.prod
+    ports:
+      - "3000:80"
+    environment:
+      - VITE_API_URL=http://localhost:3001
+    restart: unless-stopped
+
+  # Documentation
+  docs:
+    build:
+      context: apps/docs
+      dockerfile: Dockerfile
+      args:
+        - PUBLIC_WEB_URL=http://localhost:3002
+    ports:
+      - "3002:3000"
+    environment:
+      - FUNCTIONS_PORT=3000
+    restart: unless-stopped
+
+  # Proxy Service (Go)
+  proxy:
+    build:
+      context: .
+      dockerfile: apps/proxy/Dockerfile.prod
+    ports:
+      - "8080:8080"
+    environment:
+      - API_URL=http://api:3001
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # Database
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=daytona
+      - POSTGRES_USER=daytona
+      - POSTGRES_PASSWORD=daytona
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+    depends_on:
+      - api
+      - dashboard
+      - docs
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
